@@ -9,10 +9,13 @@ export interface RenderOptions {
   tags: string[];
   notesHeading: boolean;
   savedAt: Date;
-  /** Returns the Markdown that shows an image. */
+  stats: boolean;
+  /** Returns the Markdown that shows an image, or nothing to leave it out. */
   embed: (url: string, alt: string) => string;
   previews: ReadonlyMap<string, LinkPreview>;
 }
+
+type BodyOptions = Pick<RenderOptions, "embed" | "previews">;
 
 const MAX_PREVIEWS = 3;
 
@@ -80,16 +83,17 @@ function videoLabel(media: Media): string {
   return seconds > 0 ? `Watch video (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")})` : "Watch video";
 }
 
-function renderPreview(preview: LinkPreview, options: RenderOptions): string {
+function renderPreview(preview: LinkPreview, options: BodyOptions): string {
   const parts = [`[!tweet-link] ${link(preview.title, preview.url)}`];
-  if (preview.image) parts.push(options.embed(preview.image, preview.title));
+  const image = preview.image && options.embed(preview.image, preview.title);
+  if (image) parts.push(image);
   if (preview.description) parts.push(guardLines(escapeInline(preview.description)));
   parts.push(escapeInline(preview.site));
   return quote(parts.join("\n\n").replace("\n\n", "\n"));
 }
 
 /** The parts of a tweet, one per paragraph, without its author line. */
-function tweetBody(tweet: Tweet, options: RenderOptions): string[] {
+function tweetBody(tweet: Tweet, options: BodyOptions): string[] {
   const parts: string[] = [];
   const text = tweetText(tweet);
   if (text) parts.push(text);
@@ -115,14 +119,30 @@ function tweetBody(tweet: Tweet, options: RenderOptions): string[] {
   if (tweet.community_note?.text) {
     parts.push(`**Community note:** ${escapeInline(tweet.community_note.text)}`);
   }
-  return parts;
+  return parts.filter(Boolean);
+}
+
+/** The tweet's numbers on the day it was saved, such as "324.5K likes". */
+function stats(tweet: Tweet): string[] {
+  const format = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+  const counts: [number | null | undefined, string, string][] = [
+    [tweet.likes, "like", "likes"],
+    [tweet.reposts, "repost", "reposts"],
+    [tweet.replies, "reply", "replies"],
+    [tweet.views, "view", "views"],
+  ];
+  return counts.flatMap(([count, one, many]) => (count ? [`${format.format(count)} ${count === 1 ? one : many}`] : []));
+}
+
+function footer(tweet: Tweet, withStats: boolean): string {
+  return [dateLink(tweet), ...(withStats ? stats(tweet) : [])].join(" · ");
 }
 
 function profileLink(tweet: Tweet): string {
   return link(`@${tweet.author.screen_name}`, `https://x.com/${tweet.author.screen_name}`);
 }
 
-function renderQuote(tweet: Tweet, options: RenderOptions): string {
+function renderQuote(tweet: Tweet, options: BodyOptions): string {
   const title = `[!tweet-quote] ${escapeInline(tweet.author.name)} ${profileLink(tweet)}`;
   return quote([title, [...tweetBody(tweet, options), dateLink(tweet)].join("\n\n")].join("\n"));
 }
@@ -146,11 +166,24 @@ function renderTweet(tweet: Tweet, index: number, total: number, options: Render
   parts.push(...tweetBody(tweet, options));
   const inner = quoted(tweet);
   if (inner) parts.push(renderQuote(inner, options));
-  if (index === 0) parts.push(dateLink(tweet));
+  if (index === 0) parts.push(footer(tweet, options.stats));
 
   // The block ID lets you link to or embed this one tweet.
   const id = index === 0 ? "tweet" : `tweet-${index + 1}`;
   return `${quote([title, parts.join("\n\n")].join("\n"))}\n\n^${id}`;
+}
+
+/** Renders a tweet to sit inside a note you're writing. A thread reads as one continuous quote. */
+export function renderInsert(tweets: Tweet[], options: Omit<RenderOptions, "tags" | "notesHeading" | "savedAt">, linkAuthor: boolean): string {
+  const first = tweets[0];
+  if (!first) throw new Error("Nothing to insert");
+  const name = linkAuthor ? `[[${options.authorLink}]]` : escapeInline(first.author.name);
+  const parts = tweets.flatMap((tweet) => {
+    const inner = quoted(tweet);
+    return [...tweetBody(tweet, options), ...(inner ? [renderQuote(inner, options)] : [])];
+  });
+  parts.push(footer(first, options.stats));
+  return quote(`[!tweet|inline] ${name} ${profileLink(first)}\n${parts.join("\n\n")}`);
 }
 
 const BLOCK_PREFIX: Record<string, string> = {

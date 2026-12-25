@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fetchTweet, TweetError } from "../src/api.ts";
-import { imageUrls, noteName, previewUrls, renderArticle, renderAuthorPage, renderNote } from "../src/markdown.ts";
+import { imageUrls, noteName, previewUrls, renderArticle, renderAuthorPage, renderInsert, renderNote } from "../src/markdown.ts";
+import { matchSlash, swapLink } from "../src/insert.ts";
 import { isPublicUrl } from "../src/preview.ts";
 import { fileName, safeUrl, tweetText } from "../src/text.ts";
 import { parseTweetId } from "../src/tweet-url.ts";
@@ -12,6 +13,7 @@ const render = (tweets: Tweet[], extra = {}): string =>
     authorLink: "Someone",
     tags: ["tweet"],
     notesHeading: true,
+    stats: false,
     savedAt: new Date(0),
     embed: (url, alt) => `![${alt}](${url})`,
     previews: new Map(),
@@ -147,4 +149,53 @@ test("explains failures", async () => {
   await assert.rejects(fetchTweet("1", "https://a", reply(500)), TweetError);
   await assert.rejects(fetchTweet("1", "https://a", reply(200, { status: { type: "tombstone" } })), /isn't available/);
   await assert.rejects(fetchTweet("1", "https://a", async () => Promise.reject(new Error("offline"))), /connection/);
+});
+
+test("renders a tweet to sit inside another note", () => {
+  const options = { authorLink: "People/Naval|Naval", embed: () => "", previews: new Map(), stats: false };
+  const tweet = make("One idea", { replying_to: { screen_name: "a", status: "1" } });
+  const text = renderInsert([tweet], options, true);
+  assert.match(text, /^> \[!tweet\|inline\] \[\[People\/Naval\|Naval\]\] \[@a\]/);
+  assert.ok(text.split("\n").every((line) => line.startsWith(">")));
+  assert.doesNotMatch(text, /Replying to|\^tweet|^---/m);
+  assert.match(renderInsert([tweet], options, false), /^> \[!tweet\|inline\] A \[@a\]/);
+});
+
+test("swaps a link for a tweet without disturbing the text around it", () => {
+  const swap = (note: string, near = 0): string | null => {
+    const change = swapLink(note, "LINK", near, "> T");
+    return change && note.slice(0, change.start) + change.text + note.slice(change.end);
+  };
+  assert.equal(swap("LINK"), "> T\n\n");
+  assert.equal(swap("before LINK after"), "before \n\n> T\n\n after");
+  assert.equal(swap("a\n\nLINK\n\nb"), "a\n\n> T\n\nb");
+  assert.equal(swap("a\nLINK\nb"), "a\n\n> T\n\nb");
+  assert.equal(swap("LINK\n\nmore\n\nLINK", 12), "LINK\n\nmore\n\n> T\n\n");
+  assert.equal(swap("the link was deleted"), null);
+  // Typing continues after a blank line, whatever already follows the link.
+  for (const note of ["a\n\nLINK", "LINK\n", "LINK\n\nb", "LINK b"]) {
+    const change = swapLink(note, "LINK", 0, "> T")!;
+    const result = note.slice(0, change.start) + change.text + note.slice(change.end);
+    assert.ok(result.slice(0, change.cursor).endsWith("> T\n\n"), JSON.stringify(note));
+  }
+});
+
+test("recognizes the slash command", () => {
+  assert.deepEqual(matchSlash("As Naval says /tweet"), { start: 14, query: "" });
+  assert.deepEqual(matchSlash("/tweet https://x.com/a/status/12"), { start: 0, query: "https://x.com/a/status/12" });
+  assert.ok(matchSlash("/tw"));
+  for (const text of ["/t", "a/tweet", "/tweets", "https://x.com/tweet", "/tweet a b"]) assert.equal(matchSlash(text), null, text);
+});
+
+test("inserts a thread as one quote, with stats only when asked", () => {
+  const thread = [
+    make("First", { likes: 324514, reposts: 1, replies: 0, views: null, media: { all: [{ type: "photo", url: "https://i.example.com/a.jpg" }] } }),
+    make("Second", { id: "124", likes: 5 }),
+  ];
+  const options = { authorLink: "A", embed: () => "", previews: new Map(), stats: true };
+  const text = renderInsert(thread, options, true);
+  assert.equal(text.match(/\[!tweet/g)?.length, 1);
+  assert.match(text, /^> First\n>\n> Second\n>\n> \[September 1\d, 2020\]\([^)]+\) · 324\.5K likes · 1 repost$/m);
+  assert.doesNotMatch(renderInsert(thread, { ...options, stats: false }, true), /likes/);
+  assert.match(render(thread, { stats: true }), /324\.5K likes/);
 });

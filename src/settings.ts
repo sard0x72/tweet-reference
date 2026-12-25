@@ -1,11 +1,13 @@
 import { type App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
 import { DEFAULT_API } from "./api.ts";
 import type TweetReferencePlugin from "./main.ts";
+import type { TweetOptions } from "./types.ts";
 
 export interface Settings {
   noteFolder: string;
   openAfterSaving: boolean;
   wholeThread: boolean;
+  showStats: boolean;
   saveImages: boolean;
   linkPreviews: boolean;
   notesHeading: boolean;
@@ -13,12 +15,15 @@ export interface Settings {
   authorPages: boolean;
   authorFolder: string;
   apiBase: string;
+  /** What you chose the last time you inserted a tweet into a note. */
+  insertOptions: TweetOptions;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   noteFolder: "Tweets",
   openAfterSaving: true,
   wholeThread: true,
+  showStats: false,
   saveImages: true,
   linkPreviews: true,
   notesHeading: true,
@@ -26,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   authorPages: true,
   authorFolder: "Tweets/Authors",
   apiBase: DEFAULT_API,
+  insertOptions: { images: true, thread: false, stats: false },
 };
 
 export class TweetReferenceSettingTab extends PluginSettingTab {
@@ -50,9 +56,10 @@ export class TweetReferenceSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: "Content",
+        heading: "Saved tweets",
         items: [
           { name: "Save whole threads", desc: "Turn off to save only the tweet you linked to.", control: { type: "toggle", key: "wholeThread" } },
+          { name: "Include likes and views", desc: "Shows the numbers from the day you saved the tweet.", control: { type: "toggle", key: "showStats" } },
           { name: "Save images to vault", desc: "Uses your attachment folder. Turn off to load images from the web.", control: { type: "toggle", key: "saveImages" } },
           { name: "Preview links", desc: "Visits each linked website to get its title, summary and image.", control: { type: "toggle", key: "linkPreviews" } },
         ],

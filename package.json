@@ -1,6 +1,6 @@
 {
   "name": "tweet-reference",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Save tweets as Markdown reference notes with their images.",
   "main": "main.js",
   "type": "module",

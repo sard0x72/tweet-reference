@@ -1,15 +1,28 @@
 import { type App, normalizePath, requestUrl, type RequestUrlResponse, type TAbstractFile, TFile } from "obsidian";
-import { DEFAULT_API, fetchTweet } from "./api.ts";
-import { allTweets, imageUrls, noteName, previewUrls, renderAuthorPage, renderNote } from "./markdown.ts";
+import { DEFAULT_API, type FetchedTweet, fetchTweet } from "./api.ts";
+import { allTweets, imageUrls, noteName, previewUrls, renderAuthorPage, renderInsert, renderNote } from "./markdown.ts";
 import { isPublicUrl, parsePreview } from "./preview.ts";
 import type { Settings } from "./settings.ts";
 import { escapeInline, fileName, safeUrl } from "./text.ts";
-import type { LinkPreview, Tweet } from "./types.ts";
+import type { LinkPreview, Tweet, TweetOptions } from "./types.ts";
 
 export interface SaveResult {
   file: TFile;
   existed: boolean;
   failedImages: number;
+}
+
+export interface InsertResult {
+  /** False when the place for the tweet was gone by the time it was ready. */
+  placed: boolean;
+  failedImages: number;
+}
+
+/** Everything a tweet needs from the web, held in memory until it can be written. */
+interface Downloads {
+  urls: string[];
+  images: Map<string, Image>;
+  previews: Map<string, LinkPreview>;
 }
 
 interface Image {
@@ -90,51 +103,78 @@ export class TweetSaver {
     this.settings = settings;
   }
 
-  save(id: string): Promise<SaveResult> {
+  save(id: string, options: TweetOptions): Promise<SaveResult> {
     const running = this.running.get(id);
     if (running) return running;
-    const job = this.run(id).finally(() => this.running.delete(id));
+    const job = this.run(id, options).finally(() => this.running.delete(id));
     this.running.set(id, job);
     return job;
   }
 
-  private async run(id: string): Promise<SaveResult> {
+  private async run(id: string, options: TweetOptions): Promise<SaveResult> {
     const existing = this.findNote(id);
     if (existing) return { file: existing, existed: true, failedImages: 0 };
 
-    const settings = this.settings();
-    const fetched = await fetchTweet(id, settings.apiBase || DEFAULT_API, async (url) => {
-      const response = await get(url);
-      return { status: response.status, json: response.status === 200 ? (response.json as unknown) : null };
-    });
-    const tweets = settings.wholeThread ? fetched.thread : [fetched.tweet];
+    const fetched = await this.fetch(id);
+    const tweets = options.thread ? fetched.thread : [fetched.tweet];
     const first = tweets[0]!;
 
     // The link may point into the middle of a thread that is already saved.
     const saved = this.findNote(first.id);
     if (saved) return { file: saved, existed: true, failedImages: 0 };
 
+    const downloads = await this.download(tweets, options);
+    return this.queue(() => this.write(tweets, fetched.tweet, downloads, options));
+  }
+
+  /** Puts a tweet into a note that already exists. "place" adds the Markdown to it. */
+  async insert(id: string, options: TweetOptions, note: TFile, place: (markdown: string) => Promise<boolean>): Promise<InsertResult> {
+    const { tweet, thread } = await this.fetch(id);
+    const tweets = options.thread ? thread : [tweet];
+    const downloads = await this.download(tweets, options);
+    return this.queue(async () => {
+      const linkAuthor = this.settings().authorPages;
+      let placed = false;
+      await this.withImages(downloads, tweet.id, note.path, async (embed) => {
+        const authorLink = await this.authorLink(tweet, note.path);
+        placed = await place(renderInsert(tweets, { authorLink, embed, previews: downloads.previews, stats: options.stats }, linkAuthor));
+        return placed;
+      });
+      return { placed, failedImages: this.countFailed(downloads) };
+    });
+  }
+
+  private fetch(id: string): Promise<FetchedTweet> {
+    return fetchTweet(id, this.settings().apiBase || DEFAULT_API, async (url) => {
+      const response = await get(url);
+      return { status: response.status, json: response.status === 200 ? (response.json as unknown) : null };
+    });
+  }
+
+  private async download(tweets: Tweet[], options: TweetOptions): Promise<Downloads> {
+    const settings = this.settings();
     const previews = settings.linkPreviews
       ? await mapLimited([...new Set(allTweets(tweets).flatMap(previewUrls))], loadPreview)
       : new Map<string, LinkPreview>();
     const previewImages = [...previews.values()].flatMap((preview) => (preview.image ? [preview.image] : []));
-    const urls = [...new Set([...imageUrls(tweets), ...previewImages])];
+    const urls = options.images ? [...new Set([...imageUrls(tweets), ...previewImages])] : [];
     const images = settings.saveImages ? await mapLimited(urls, downloadImage) : new Map<string, Image>();
 
-    // Everything is downloaded, so from here on only the vault can fail. Notes are written
-    // one at a time: two tweets by the same new author must share one author page.
-    const write = this.writing.then(() => this.write(tweets, fetched.tweet, urls, images, previews));
-    this.writing = write.catch(() => undefined);
-    return write;
+    return { urls, images, previews };
   }
 
-  private async write(
-    tweets: Tweet[],
-    requested: Tweet,
-    urls: string[],
-    images: Map<string, Image>,
-    previews: Map<string, LinkPreview>,
-  ): Promise<SaveResult> {
+  private countFailed({ urls, images }: Downloads): number {
+    return this.settings().saveImages ? urls.length - images.size : 0;
+  }
+
+  /** Writes to the vault one tweet at a time: two by the same new author must share one author page. */
+  private queue<T>(job: () => Promise<T>): Promise<T> {
+    const result = this.writing.then(job);
+    this.writing = result.catch(() => undefined);
+    return result;
+  }
+
+  private async write(tweets: Tweet[], requested: Tweet, downloads: Downloads, options: TweetOptions): Promise<SaveResult> {
     const settings = this.settings();
     const first = tweets[0]!;
     const saved = this.findNote(first.id);
@@ -142,33 +182,45 @@ export class TweetSaver {
 
     const folder = await this.ensureFolder(settings.noteFolder);
     const path = this.freePath(folder, noteName(first));
-    const created: TFile[] = [];
-    try {
-      const files = new Map<string, TFile>();
-      let count = 0;
-      for (const url of urls) {
-        const image = images.get(url);
-        if (!image) continue;
-        const target = await this.app.fileManager.getAvailablePathForAttachment(`tweet-${first.id}-${++count}.${image.extension}`, path);
-        const file = await this.app.vault.createBinary(target, image.data);
-        created.push(file);
-        files.set(url, file);
-      }
-
+    let file: TFile | null = null;
+    await this.withImages(downloads, first.id, path, async (embed) => {
       const content = renderNote(tweets, {
         authorLink: await this.authorLink(first, path),
         tags: settings.tags.split(",").map((tag) => tag.trim().replace(/^#/, "").replace(/\s+/g, "-")).filter(Boolean),
         notesHeading: settings.notesHeading,
         savedAt: new Date(),
-        previews,
-        embed: (url, alt) => this.embed(files.get(url), url, alt, path),
+        previews: downloads.previews,
+        stats: options.stats,
+        embed,
       });
-      const file = await this.app.vault.create(path, content);
-      for (const tweet of [first, requested]) this.recent.set(tweet.id, file);
-      return { file, existed: false, failedImages: settings.saveImages ? urls.length - images.size : 0 };
-    } catch (error) {
-      for (const file of created) await this.app.fileManager.trashFile(file);
-      throw error;
+      file = await this.app.vault.create(path, content);
+      return true;
+    });
+    if (!file) throw new Error("The note wasn't created");
+    for (const tweet of [first, requested]) this.recent.set(tweet.id, file);
+    return { file, existed: false, failedImages: this.countFailed(downloads) };
+  }
+
+  /** Adds the images to the vault for a job that uses them, and removes them again if it doesn't succeed. */
+  private async withImages(
+    { urls, images }: Downloads,
+    tweetId: string,
+    notePath: string,
+    job: (embed: (url: string, alt: string) => string) => Promise<boolean>,
+  ): Promise<void> {
+    const files = new Map<string, TFile>();
+    let used = false;
+    try {
+      let count = 0;
+      for (const url of urls) {
+        const image = images.get(url);
+        if (!image) continue;
+        const target = await this.app.fileManager.getAvailablePathForAttachment(`tweet-${tweetId}-${++count}.${image.extension}`, notePath);
+        files.set(url, await this.app.vault.createBinary(target, image.data));
+      }
+      used = await job((url, alt) => (urls.includes(url) ? this.embed(files.get(url), url, alt, notePath) : ""));
+    } finally {
+      if (!used) for (const file of files.values()) await this.app.fileManager.trashFile(file);
     }
   }
 

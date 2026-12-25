@@ -25,6 +25,11 @@
   text-decoration: none;
 }
 
+.callout[data-callout^="tweet"] > .callout-title a.internal-link {
+  color: var(--text-normal);
+  font-weight: inherit;
+}
+
 .callout[data-callout^="tweet"] > .callout-content {
   padding: 0;
   background: none;
@@ -56,7 +61,8 @@
   font-size: var(--font-ui-small);
 }
 
-/* Quoted tweets and link previews sit behind one thin line. */
+/* Quoted tweets, link previews and tweets inside your own notes sit behind one thin line. */
+.callout[data-callout="tweet"][data-callout-metadata="inline"],
 .callout[data-callout="tweet-quote"],
 .callout[data-callout="tweet-link"] {
   margin: 1em 0;
@@ -78,22 +84,46 @@
   max-height: 14em;
 }
 
-.tweet-reference-modal .setting-item {
-  border: 0;
-  padding: 0;
+.tweet-reference-hint {
+  color: var(--text-muted);
 }
 
-.tweet-reference-modal .setting-item-info {
+.modal.tweet-reference-modal .modal-content .setting-item {
+  min-height: 0;
+  margin: 0;
+  padding: var(--size-4-1) 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.modal.tweet-reference-modal .modal-content .setting-item::before,
+.modal.tweet-reference-modal .modal-content .setting-item::after {
   display: none;
 }
 
-.tweet-reference-modal .setting-item-control {
-  flex: 1;
+.tweet-reference-modal .setting-item-name {
+  color: var(--text-muted);
 }
 
-.tweet-reference-modal input[type="text"] {
+.tweet-reference-link .setting-item-info,
+.tweet-reference-buttons .setting-item-info {
+  display: none;
+}
+
+.tweet-reference-link .setting-item-control,
+.tweet-reference-link input[type="text"] {
   flex: 1;
   width: 100%;
+}
+
+.modal.tweet-reference-modal .modal-content .tweet-reference-buttons {
+  margin-top: var(--size-4-3);
+}
+
+.tweet-reference-buttons .setting-item-control {
+  flex: 1;
+  justify-content: flex-end;
 }
 
 .tweet-reference-error:empty {
@@ -101,7 +131,6 @@
 }
 
 .tweet-reference-error {
-  margin-top: var(--size-4-2);
   color: var(--text-error);
   font-size: var(--font-ui-small);
 }

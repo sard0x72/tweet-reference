@@ -73,6 +73,10 @@ export interface Tweet {
   quote?: Tweet | Tombstone | null;
   poll?: Poll | null;
   article?: Article | null;
+  replies?: number;
+  reposts?: number;
+  likes?: number;
+  views?: number | null;
   community_note?: { text: string } | null;
   replying_to?: { screen_name: string; status?: string | null; url?: string } | null;
 }
@@ -80,6 +84,13 @@ export interface Tweet {
 /** Stands in for a tweet that was deleted, or that is private. */
 export interface Tombstone {
   type: "tombstone";
+}
+
+/** What to include with a tweet, chosen each time in the dialog. */
+export interface TweetOptions {
+  images: boolean;
+  thread: boolean;
+  stats: boolean;
 }
 
 export interface LinkPreview {
