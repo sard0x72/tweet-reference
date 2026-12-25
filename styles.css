@@ -1,0 +1,107 @@
+/* Saved tweets read as text on a page: no boxes, no icons, colors from the theme. */
+.callout[data-callout^="tweet"] {
+  --callout-color: var(--mono-rgb-100);
+  padding: 0;
+  margin: 1.5em 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  mix-blend-mode: normal;
+}
+
+.callout[data-callout^="tweet"] > .callout-title {
+  padding: 0;
+  color: var(--text-normal);
+  font-size: inherit;
+}
+
+.callout[data-callout^="tweet"] > .callout-title > .callout-icon {
+  display: none;
+}
+
+.callout[data-callout^="tweet"] > .callout-title a {
+  color: var(--text-muted);
+  font-weight: var(--font-normal);
+  text-decoration: none;
+}
+
+.callout[data-callout^="tweet"] > .callout-content {
+  padding: 0;
+  background: none;
+}
+
+.callout[data-callout^="tweet"] .external-link {
+  padding-inline-end: 0;
+  background-image: none;
+}
+
+.callout[data-callout^="tweet"] img {
+  border-radius: var(--radius-s);
+}
+
+/* The date under a tweet, and the site under a link preview. */
+.callout[data-callout="tweet"]:not([data-callout-metadata="thread"]) > .callout-content > p:last-child,
+.callout[data-callout="tweet"]:not([data-callout-metadata="thread"]) > .callout-content > p:last-child a,
+.callout[data-callout="tweet-quote"] > .callout-content > p:last-child,
+.callout[data-callout="tweet-quote"] > .callout-content > p:last-child a,
+.callout[data-callout="tweet-link"] > .callout-content > p:last-child {
+  color: var(--text-faint);
+  font-size: var(--font-ui-small);
+  text-decoration: none;
+}
+
+/* Later tweets in a thread keep only a quiet number. */
+.callout[data-callout="tweet"][data-callout-metadata="thread"] > .callout-title a {
+  color: var(--text-faint);
+  font-size: var(--font-ui-small);
+}
+
+/* Quoted tweets and link previews sit behind one thin line. */
+.callout[data-callout="tweet-quote"],
+.callout[data-callout="tweet-link"] {
+  margin: 1em 0;
+  padding-inline-start: 1.25em;
+  border-inline-start: 1px solid var(--background-modifier-border);
+}
+
+.callout[data-callout="tweet-link"] > .callout-title a {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.callout[data-callout="tweet-link"] > .callout-content {
+  color: var(--text-muted);
+}
+
+.callout[data-callout="tweet-link"] img {
+  width: auto;
+  max-height: 14em;
+}
+
+.tweet-reference-modal .setting-item {
+  border: 0;
+  padding: 0;
+}
+
+.tweet-reference-modal .setting-item-info {
+  display: none;
+}
+
+.tweet-reference-modal .setting-item-control {
+  flex: 1;
+}
+
+.tweet-reference-modal input[type="text"] {
+  flex: 1;
+  width: 100%;
+}
+
+.tweet-reference-error:empty {
+  display: none;
+}
+
+.tweet-reference-error {
+  margin-top: var(--size-4-2);
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+}

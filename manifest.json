@@ -1,0 +1,10 @@
+{
+  "id": "tweet-reference",
+  "name": "Tweet Reference",
+  "version": "0.1.0",
+  "minAppVersion": "1.13.0",
+  "description": "Save tweets and threads as clean, citable Markdown notes, with images kept in your vault and a page for every author.",
+  "author": "sard0x72",
+  "authorUrl": "https://github.com/sard0x72",
+  "isDesktopOnly": false
+}
